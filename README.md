@@ -22,21 +22,14 @@ One challenge is that fraud is rare. In the dataset, about half a percent of the
 
 The project uses a real credit card transaction dataset. It has around **1.85 million** records.
 
-Dataset information | Details |
-
+| Dataset Information | Details |
 |---|---|
-
-| Total transactions | 1,852,394 |
-
-| Legitimate transactions | 1,842,743 |
-
-| Fraudulent transactions 9,651 |
-
-| Total original columns | 23 |
-
-| Target variable. Is_fraud` |
-
-| Fraud percentage | Approximately 0.52% |
+| Total Transactions | 1,852,394 |
+| Legitimate Transactions | 1,842,743 |
+| Fraudulent Transactions | 9,651 |
+| Total Original Columns | 23 |
+| Target Variable | `is_fraud` |
+| Fraud Percentage | Approximately 0.52% |
 
 ### Target Variable
 
