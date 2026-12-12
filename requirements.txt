@@ -1,8 +1,7 @@
-pandas
+-r requirements-api.txt
 numpy
-scikit-learn
-matplotlib
-seaborn
 xgboost
 shap
-joblib
+imbalanced-learn
+matplotlib
+jupyter
