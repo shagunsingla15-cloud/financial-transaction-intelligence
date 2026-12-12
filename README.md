@@ -1,6 +1,6 @@
 # Financial Transaction Intelligence: Credit Card Fraud Detection
 
-A fraud detection model for credit card transactions, built with a strict time-based split, leak-tested per-cardholder history features, and gradient boosting (LightGBM and XGBoost). The main result: adding five personalized history features raised validation PR-AUC from 0.865 to 0.913, and the final model reached **0.917 PR-AUC on a test set that was used only once**.
+A fraud detection model for credit card transactions, built with a strict time-based split, leak-tested per-cardholder history features, and gradient boosting (LightGBM and XGBoost). The main result: adding five personalized history features raised validation PR-AUC from 0.865 to 0.913, and the final model reached **0.917 PR-AUC on a test set that was used only once**. The model is served through a FastAPI prediction endpoint that was checked against the notebook output.
 
 > **Data note:** the dataset is simulated (Sparkov). Results show the method works on this data, not that the model is ready for production. See [Limitations](#limitations).
 
@@ -15,9 +15,10 @@ A fraud detection model for credit card transactions, built with a strict time-b
 5. [Experiments and decisions](#experiments-and-decisions)
 6. [Results](#results)
 7. [Explainability (SHAP)](#explainability-shap)
-8. [Limitations](#limitations)
-9. [Project status](#project-status)
-10. [Repository structure and how to run](#repository-structure-and-how-to-run)
+8. [Run the API](#run-the-api)
+9. [Limitations](#limitations)
+10. [Project status](#project-status)
+11. [Repository structure and how to run the notebooks](#repository-structure-and-how-to-run-the-notebooks)
 
 ---
 
@@ -42,6 +43,7 @@ A fraud detection model for credit card transactions, built with a strict time-b
 3. **EDA and feature selection on train only:** variance, correlation, ANOVA, chi-square and mutual information.
 4. **Feature pipeline** (scikit-learn `FunctionTransformer` + `ColumnTransformer`): fitted on train, applied unchanged to validation and test.
 5. **Baseline models**, then **personalized history features**, **tuning**, **threshold selection** on validation, and a **single test evaluation**.
+6. **Packaging:** the model, pipeline, feature code and threshold are saved and served through an API.
 
 ## Leakage prevention
 
@@ -123,9 +125,50 @@ All scores are on **seen cards** (cards that also appear in training) unless sta
 
 ## Explainability (SHAP)
 
-A first SHAP summary plot (`TreeExplainer`, validation sample) was made in notebook 02. A full SHAP analysis notebook is planned. The most influential features are `amt_log`, `amt_vs_card_mean`, `hour` and `time_slot_Night`. High amounts, amounts far above the card normal spending, and night-time transactions push predictions toward fraud, while some categories (`shopping_pos`, `home`) push away from it. `secs_since_last_txn`, `txn_count_24h` and `card_same_slot_share` are also in the top 15, so the personalized features are used by the model.
+SHAP values were computed with `TreeExplainer` on a 5,000-row validation sample (`04_model_explainability_SHAP.ipynb`). The most influential features by mean absolute SHAP value are `amt_log`, `amt_vs_card_mean`, `hour`, `city_pop_log` (see the caution below) and `time_slot_Night`. High amounts, amounts far above the card normal spending, and night-time transactions push predictions toward fraud, while some categories (`shopping_pos`, `home`) push away from it. `secs_since_last_txn`, `txn_count_24h` and `card_same_slot_share` are also in the top 15, so the personalized features are used by the model. About **25%** of the total absolute SHAP impact comes from the five history features.
+
+<!-- After adding the images to an images/ folder, remove this comment markup so they show:
+![SHAP importance](images/shap_importance.png)
+![SHAP summary](images/shap_summary.png)
+![SHAP single transaction](images/shap_waterfall.png)
+![secs_since_last_txn dependence](images/shap_dependence.png)
+-->
+
+- **Single-transaction example (the highest-scoring transaction in the sample):** an amount of about $826 that is 13.4 times the card average, made at 23:00 (night time slot), pushed the model output from an average of -10.15 to +5.53 (log-odds), a fraud probability of about 99.6%. The largest contributions were `amt_log` (+6.39), `amt_vs_card_mean` (+2.32), `time_slot_Night` (+1.95) and `hour` (+1.81); the history features `txn_count_1h`, `secs_since_last_txn` and `txn_count_24h` added about +1.25 together.
+- **`secs_since_last_txn` is not a straight line.** Its impact is highest for gaps of roughly 10 to 25 hours, near zero or slightly negative for gaps beyond about 2 days, and mostly negative for gaps under an hour, except for night-time transactions, which can reach about +1. So the model did not learn "short gap means fraud"; it combines the gap with the time of day.
 
 SHAP shows what the model uses, not what causes fraud. `city_pop_log`, `age_at_transaction` and `long` are almost fixed for each card, so part of their impact is the model recognizing a cardholder.
+
+## Run the API
+
+The final LightGBM model is served with FastAPI. It builds the same features as the notebooks and returns the fraud probability, the decision at the frozen threshold (0.329), and the history features it used.
+
+1. Install: `pip install -r requirements-api.txt`
+2. Generate `models/card_history.parquet` with the cell in notebook 02 that saves it. The file is large, so it is not committed. The other files in `models/` (`lgbm_final.joblib`, `feature_pipe.joblib`, `model_config.json`, `template_row.parquet`) are committed.
+3. Start the server from the repository root: `uvicorn api.main:app --reload`
+4. Open `http://127.0.0.1:8000/docs`, choose `POST /predict`, and send a transaction.
+
+Example response for a high-risk test transaction:
+
+```json
+{
+  "fraud_probability": 0.9998,
+  "is_fraud": true,
+  "threshold": 0.329,
+  "prior_transactions_on_card": 619,
+  "history_features": {
+    "secs_since_last_txn": 61334,
+    "amt_vs_card_mean": 4.7579,
+    "txn_count_1h": 0,
+    "txn_count_24h": 8,
+    "card_same_slot_share": 0.2391
+  }
+}
+```
+
+**Verification:** for this transaction the notebook model gives 0.99981 and the API returns 0.9998. The history function in `src/history.py` was also compared with the batch features from notebook 03 on 2,000 validation transactions, and all five features matched.
+
+**Limitation:** the API reads each card past transactions from `card_history.parquet` and does not add the new transaction to that history, so it is not yet ready for a live stream.
 
 ## Limitations
 
@@ -135,6 +178,8 @@ SHAP shows what the model uses, not what causes fraud. `city_pop_log`, `age_at_t
 - **Fraud rate falls over time** (0.58%, 0.44%, 0.33%). Precision and thresholds may drift on later data.
 - **Overfitting gap.** Training PR-AUC is 0.988, against 0.913 on validation and 0.917 on test. Test performance did not drop, but the gap is real.
 - **Test-label exposure.** Early exploratory analysis used fraud labels across the whole dataset, including the test period. No model, feature, threshold or setting was tuned on the test set, and it was evaluated once.
+- **Sensitive attribute.** `gender` is a model input and contributes to some predictions (about +0.46 in log-odds in the explained example). A real system should review whether it should be used at all.
+- **API history.** The API does not update a card history with new transactions (see above).
 - **Minor:** 88 transactions (0.005%) share an exact timestamp with another transaction on the same card; the effect is negligible.
 
 ## Project status
@@ -144,28 +189,37 @@ SHAP shows what the model uses, not what causes fraud. `city_pop_log`, `age_at_t
 - [x] Baseline models and metrics
 - [x] Personalized history features (leak-tested)
 - [x] Tuning, threshold selection, single test evaluation
-- [x] SHAP summary plot (notebook 02)
-- [ ] Full SHAP analysis notebook (planned)
+- [x] SHAP analysis (global importance, single-transaction explanation, feature dependence)
+- [x] Saved model, pipeline and feature code; FastAPI prediction endpoint (verified against the notebook)
 - [ ] Cold-start routing: send cards with little history to a general model (optional)
-- [ ] Save model and pipeline; prediction API; dashboard
+- [ ] API that updates card history after each transaction
+- [ ] Dashboard (frontend)
 
-## Repository structure and how to run
+## Repository structure and how to run the notebooks
 
 ```
-Financial-Transaction-Intelligence/
-├── notebooks/
-│   ├── 01_data_understanding.ipynb
-│   ├── 02_train_validation_test_split.ipynb
-│   ├── 03_personalized_feature_engineering.ipynb
-│   └── 04_model_explainability_SHAP.ipynb   (planned, not yet added)
-├── requirements.txt
+financial-transaction-intelligence/
+├── 01_dataset_audit.ipynb
+├── 02_train_validation_test_split.ipynb
+├── 03_personalized_feature_engineering.ipynb
+├── 04_model_explainability_SHAP.ipynb
+├── api/
+│   └── main.py                  FastAPI prediction endpoint
+├── src/
+│   ├── features.py              row-level features used by the pipeline
+│   └── history.py               per-card history features for one transaction
+├── models/                      saved model, pipeline, config, template row
+├── requirements.txt             everything for the notebooks
+├── requirements-api.txt         only what the API needs
+├── LICENSE
 └── README.md
 ```
 
 1. Download `fraudTrain.csv` and `fraudTest.csv` from Kaggle and place them in a folder (the notebooks use a Google Drive path stored in the `DATA` variable at the top).
 2. Run `03_personalized_feature_engineering.ipynb` to create `history_features.parquet`.
-3. Run `02_train_validation_test_split.ipynb` for the pipeline, models, thresholds and test evaluation.
+3. Run `02_train_validation_test_split.ipynb` for the pipeline, models, thresholds, test evaluation and the saved API files.
+4. Run `04_model_explainability_SHAP.ipynb` for the SHAP analysis.
 
-Large files (`*.csv`, `*.parquet`, saved models) are not committed. All random seeds are fixed (`random_state=42`).
+Large files (`*.csv`, `*.parquet`, `venv/`) are not committed, with the exception of `models/template_row.parquet`, which is small. All random seeds are fixed (`random_state=42`).
 
-**Tech stack:** Python, pandas, NumPy, scikit-learn, LightGBM, XGBoost, SHAP, imbalanced-learn (SMOTE experiment), Matplotlib.
+**Tech stack:** Python, pandas, NumPy, scikit-learn, LightGBM, XGBoost, SHAP, FastAPI, imbalanced-learn (SMOTE experiment), Matplotlib.
