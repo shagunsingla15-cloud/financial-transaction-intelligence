@@ -239,3 +239,6 @@ kaggle.json
 node_modules/
 .next/
 git check-ignore venv
+venv/
+__pycache__/
+*.parquet
