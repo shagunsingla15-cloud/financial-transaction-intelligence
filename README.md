@@ -127,12 +127,10 @@ All scores are on **seen cards** (cards that also appear in training) unless sta
 
 SHAP values were computed with `TreeExplainer` on a 5,000-row validation sample (`04_model_explainability_SHAP.ipynb`). The most influential features by mean absolute SHAP value are `amt_log`, `amt_vs_card_mean`, `hour`, `city_pop_log` (see the caution below) and `time_slot_Night`. High amounts, amounts far above the card normal spending, and night-time transactions push predictions toward fraud, while some categories (`shopping_pos`, `home`) push away from it. `secs_since_last_txn`, `txn_count_24h` and `card_same_slot_share` are also in the top 15, so the personalized features are used by the model. About **25%** of the total absolute SHAP impact comes from the five history features.
 
-<!-- After adding the images to an images/ folder, remove this comment markup so they show:
 ![SHAP importance](images/shap_importance.png)
 ![SHAP summary](images/shap_summary.png)
 ![SHAP single transaction](images/shap_waterfall.png)
 ![secs_since_last_txn dependence](images/shap_dependence.png)
--->
 
 - **Single-transaction example (the highest-scoring transaction in the sample):** an amount of about $826 that is 13.4 times the card average, made at 23:00 (night time slot), pushed the model output from an average of -10.15 to +5.53 (log-odds), a fraud probability of about 99.6%. The largest contributions were `amt_log` (+6.39), `amt_vs_card_mean` (+2.32), `time_slot_Night` (+1.95) and `hour` (+1.81); the history features `txn_count_1h`, `secs_since_last_txn` and `txn_count_24h` added about +1.25 together.
 - **`secs_since_last_txn` is not a straight line.** Its impact is highest for gaps of roughly 10 to 25 hours, near zero or slightly negative for gaps beyond about 2 days, and mostly negative for gaps under an hour, except for night-time transactions, which can reach about +1. So the model did not learn "short gap means fraud"; it combines the gap with the time of day.
