@@ -238,3 +238,4 @@ kaggle.json
 # Frontend (later)
 node_modules/
 .next/
+git check-ignore venv
