@@ -242,3 +242,12 @@ git check-ignore venv
 venv/
 __pycache__/
 *.parquet
+
+# dashboard
+.venv/
+__pycache__/
+*.pyc
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
