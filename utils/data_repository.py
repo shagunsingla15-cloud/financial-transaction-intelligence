@@ -54,3 +54,77 @@ def recent_flagged(df, n=8):
     if not df["predicted_fraud"].notna().any():
         return None
     return df[df["predicted_fraud"] == True].nlargest(n, "timestamp")  # noqa: E712
+
+
+# ---------------------------------------------------------------------------------------------
+# Transaction search / filtering (shared by Transactions and any page that links to it).
+# Returns row POSITIONS instead of copying a filtered DataFrame, so it stays fast on 1.85M rows.
+# ---------------------------------------------------------------------------------------------
+import numpy as np
+
+SORT_OPTIONS = ["Newest first", "Oldest first", "Highest fraud probability", "Highest amount"]
+
+def _search_mask(df, q):
+    q = q.strip()
+    mask = np.zeros(len(df), dtype=bool)
+    ql = q.lower()
+    if len(ql) >= 6 and all(c in "0123456789abcdef" for c in ql):      # transaction ID prefix
+        mask |= df["txn_id"].str.startswith(ql).to_numpy(dtype=bool, na_value=False)
+    cats = df["merchant"].cat.categories                               # merchant name contains
+    hit = cats[cats.str.contains(q, case=False, regex=False)]
+    if len(hit):
+        mask |= df["merchant"].isin(hit).to_numpy()
+    digits = q.replace(" ", "").replace("•", "")                       # cardholder id (full or last digits)
+    if digits.isdigit() and len(digits) >= 4:
+        cards = df["cardholder_id"].unique()
+        hit = [c for c in cards if digits in str(c)]
+        if hit:
+            mask |= df["cardholder_id"].isin(hit).to_numpy()
+    return mask
+
+def query_positions(df, filters, date_range=None):
+    """Row positions (into df) matching the filters, ordered as filters['sort']."""
+    mask = np.ones(len(df), dtype=bool)
+    if date_range:
+        s = pd.Timestamp(date_range[0])
+        e = pd.Timestamp(date_range[1]) + pd.Timedelta(days=1)
+        ts = df["timestamp"]
+        mask &= ((ts >= s) & (ts < e)).to_numpy()
+    if filters.get("search", "").strip():
+        mask &= _search_mask(df, filters["search"])
+    if filters.get("category"):
+        mask &= df["category"].isin(filters["category"]).to_numpy()
+    if filters.get("amount_range"):
+        lo, hi = filters["amount_range"]
+        if lo is not None:
+            mask &= (df["amount"] >= lo).to_numpy()
+        if hi is not None:
+            mask &= (df["amount"] <= hi).to_numpy()
+    if filters.get("cardholder_id") is not None:
+        mask &= (df["cardholder_id"].to_numpy() == filters["cardholder_id"])
+
+    pred = df["predicted_fraud"]
+    known = pred.notna().to_numpy()
+    flagged = pred.fillna(False).to_numpy(dtype=bool)
+    # Risk level has two tiers, both derived from the project's saved decision threshold:
+    # High = probability >= threshold (flagged), Low = below it.
+    if filters.get("prediction") == "Flagged" or filters.get("risk") == "High":
+        mask &= flagged
+    if filters.get("prediction") == "Not flagged" or filters.get("risk") == "Low":
+        mask &= known & ~flagged
+
+    idx = np.flatnonzero(mask)                      # ascending time (data is time-sorted)
+    sort = filters.get("sort", "Newest first")
+    if sort == "Newest first":
+        idx = idx[::-1]
+    elif sort == "Highest fraud probability":
+        p = np.nan_to_num(df["fraud_probability"].to_numpy(), nan=-1.0)
+        idx = idx[np.argsort(-p[idx], kind="stable")]
+    elif sort == "Highest amount":
+        a = df["amount"].to_numpy()
+        idx = idx[np.argsort(-a[idx], kind="stable")]
+    return idx
+
+def page_of(df, positions, page, page_size):
+    start = page * page_size
+    return df.iloc[positions[start:start + page_size]]

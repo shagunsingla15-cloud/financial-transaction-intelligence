@@ -4,6 +4,8 @@ from utils.helpers import PAGE_INVESTIGATION, PAGE_TRANSACTIONS, page_exists
 DEFAULT_FILTERS = {
     "search": "", "category": [], "amount_range": None,
     "prediction": "All", "risk": "All",
+    "cardholder_id": None, "sort": "Newest first",
+    "page": 0, "page_size": 25,
 }
 
 DEFAULTS = {

@@ -32,7 +32,9 @@ def fmt_pct(x, digits=2) -> str:
     return "—" if x is None or pd.isna(x) else f"{x * 100:.{digits}f}%"
 
 def fmt_prob(x) -> str:
-    return "—" if x is None or pd.isna(x) else f"{x * 100:.1f}%"
+    if x is None or pd.isna(x):
+        return "—"
+    return "<0.1%" if x < 0.001 else f"{x * 100:.1f}%"
 
 def fmt_dt(x) -> str:
     return "—" if x is None or pd.isna(x) else pd.Timestamp(x).strftime("%Y-%m-%d %H:%M")
