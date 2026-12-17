@@ -8,6 +8,11 @@ DEFAULT_FILTERS = {
     "page": 0, "page_size": 25,
 }
 
+DEFAULT_ALERT_FILTERS = {
+    "status": "All", "severity": "All", "sort": "Newest first",
+    "page": 0, "page_size": 25,
+}
+
 DEFAULTS = {
     "theme": "light",
     "date_range": None,
@@ -15,6 +20,7 @@ DEFAULTS = {
     "selected_cardholder_id": None,
     "transaction_filters": dict(DEFAULT_FILTERS),
     "alert_status_by_id": {},
+    "alert_filters": dict(DEFAULT_ALERT_FILTERS),
 }
 
 def init_state():

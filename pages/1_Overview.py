@@ -4,6 +4,7 @@ from components.metric_cards import metric_cards
 from components.tables import recent_flagged_table
 from components import charts
 from utils import data_repository as repo
+from utils import alerts as al
 from utils.helpers import fmt_int, fmt_pct, fmt_currency, fmt_dt, esc
 from utils.state import open_transaction, open_transactions
 
@@ -44,9 +45,14 @@ s = repo.summarize(df)
 # Status indicator (actual loaded state)
 ok = stat["predictions"] and stat["threshold"] is not None
 pred_txt = f"Model: {stat['model_version']} · threshold {stat['threshold']}" if ok else "Predictions or threshold unavailable"
-st.markdown(f'<span class="fti-chip muted">{stat["rows"]:,} transactions loaded</span> '
-            f'<span class="fti-chip {"legit" if ok else "review"}">{esc(pred_txt)}</span>',
-            unsafe_allow_html=True)
+chips = (f'<span class="fti-chip muted">{stat["rows"]:,} transactions loaded</span> '
+         f'<span class="fti-chip {"legit" if ok else "review"}">{esc(pred_txt)}</span>')
+_alerts = al.get_alerts()
+if _alerts is not None:
+    ac = al.counts(al.in_window(_alerts, picked))
+    chips += (f' <span class="fti-chip review">Alerts: {ac["new"]:,} new · {ac["review"]:,} under review · '
+              f'{ac["resolved"]:,} resolved</span>')
+st.markdown(chips, unsafe_allow_html=True)
 if s["train_share"] > 0:
     st.caption(f"{s['train_share'] * 100:.0f}% of this window falls in the model's training period, "
                "where predictions are in-sample and look better than they would on new data. "

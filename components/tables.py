@@ -48,3 +48,35 @@ def transactions_table(df, on_open, key="tx"):
                       unsafe_allow_html=True)
         if c[9].button("Open", key=f"{key}_open_{r.txn_id}"):
             on_open(r.txn_id)
+
+
+_STATUS_CHIP = {"New": "fraud", "Under Review": "review", "Resolved": "legit"}
+_SEVERITY_CHIP = {"High": "fraud", "Medium": "review", "Flagged": "fraud"}
+_STATUS_ACTIONS = {            # status -> [(button label, target status)]
+    "New": [("Review", "Under Review"), ("Resolve", "Resolved")],
+    "Under Review": [("Resolve", "Resolved"), ("Mark new", "New")],
+    "Resolved": [("Review", "Under Review"), ("Mark new", "New")],
+}
+
+def alerts_table(df, on_view, on_status, key="al"):
+    """df needs: alert_id, timestamp, txn_id, amount, fraud_probability, severity, status."""
+    widths = [1.5, 1.3, 1.5, 0.9, 0.8, 0.9, 1.1, 0.6, 0.7, 0.8]
+    heads = ["Alert ID", "Date / time", "Transaction ID", "Amount", "Fraud prob.",
+             "Severity", "Status", "", "Set status", ""]
+    for c, h in zip(st.columns(widths), heads):
+        c.markdown(f'<div class="fti-th">{h}</div>', unsafe_allow_html=True)
+    st.markdown('<hr class="fti-hr">', unsafe_allow_html=True)
+    for r in df.itertuples(index=False):
+        c = st.columns(widths, vertical_alignment="center")
+        c[0].markdown(f'<div class="fti-td fti-mono">{esc(r.alert_id)}</div>', unsafe_allow_html=True)
+        c[1].markdown(f'<div class="fti-td">{fmt_dt(r.timestamp)}</div>', unsafe_allow_html=True)
+        c[2].markdown(f'<div class="fti-td fti-mono">{esc(str(r.txn_id)[:12])}…</div>', unsafe_allow_html=True)
+        c[3].markdown(f'<div class="fti-td">{fmt_currency(r.amount)}</div>', unsafe_allow_html=True)
+        c[4].markdown(f'<div class="fti-td">{fmt_prob(r.fraud_probability)}</div>', unsafe_allow_html=True)
+        c[5].markdown(_chip(r.severity, _SEVERITY_CHIP.get(r.severity, "muted")), unsafe_allow_html=True)
+        c[6].markdown(_chip(r.status, _STATUS_CHIP.get(r.status, "muted")), unsafe_allow_html=True)
+        if c[7].button("View", key=f"{key}_view_{r.alert_id}"):
+            on_view(r.txn_id)
+        for col, (label, target) in zip((c[8], c[9]), _STATUS_ACTIONS[r.status]):
+            col.button(label, key=f"{key}_{target}_{r.alert_id}", on_click=on_status,
+                       args=(r.alert_id, r.txn_id, target), width="stretch")
