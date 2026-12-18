@@ -59,3 +59,31 @@ def flagged_by_category(df):
     fig = go.Figure(go.Bar(x=counts.values, y=counts.index, orientation="h",
                            marker_color=t["fraud"] if has_pred else t["review"]))
     return _layout(fig), ("Predicted fraud" if has_pred else "Historical fraud label")
+
+
+# ---- cardholder charts ------------------------------------------------------------------------
+def card_spend_trend(d):
+    t = tokens()
+    ts = d["timestamp"]
+    span = (ts.max() - ts.min()).days if len(d) else 0
+    freq, label = ("D", "Daily") if span <= 60 else (("W", "Weekly") if span <= 400 else ("MS", "Monthly"))
+    s = pd.Series(d["amount"].to_numpy(dtype="float64"), index=pd.DatetimeIndex(ts.values)).resample(freq).sum()
+    fig = go.Figure(go.Bar(x=s.index, y=s.values, marker_color=t["accent"], name=f"{label} spend"))
+    fig.update_yaxes(tickprefix="$", rangemode="tozero")
+    return _layout(fig), label
+
+def card_category_spend(d):
+    t = tokens()
+    s = d.assign(category=d["category"].astype(str)).groupby("category")["amount"].sum()
+    s = s.sort_values().tail(8)
+    fig = go.Figure(go.Bar(x=s.values, y=s.index, orientation="h", marker_color=t["accent"]))
+    fig.update_xaxes(tickprefix="$")
+    return _layout(fig)
+
+def card_hour_activity(d):
+    t = tokens()
+    hours = d["timestamp"].dt.hour
+    c = hours.value_counts().reindex(range(24), fill_value=0).sort_index()
+    fig = go.Figure(go.Bar(x=c.index, y=c.values, marker_color=t["review"]))
+    fig.update_xaxes(title_text="Hour of day", dtick=3)
+    return _layout(fig)

@@ -22,31 +22,38 @@ def recent_flagged_table(df, on_open, key="recent"):
 def _chip(text, kind):
     return f'<span class="fti-chip {kind}">{esc(text)}</span>'
 
-def transactions_table(df, on_open, key="tx"):
+def transactions_table(df, on_open, key="tx", show_card=True):
     """Compact transaction table; one Open button per row. df rows need the repository columns."""
     from utils.helpers import mask_id
-    widths = [1.5, 1.3, 1.8, 1.4, 0.8, 0.9, 0.8, 0.8, 1.0, 0.7]
-    heads = ["Transaction ID", "Date / time", "Merchant", "Category", "Card", "Amount",
-             "Fraud prob.", "Risk", "Prediction", ""]
-    for c, h in zip(st.columns(widths), heads):
+    cols = [("Transaction ID", 1.5), ("Date / time", 1.3), ("Merchant", 1.8), ("Category", 1.4)]
+    if show_card:
+        cols.append(("Card", 0.8))
+    cols += [("Amount", 0.9), ("Fraud prob.", 0.8), ("Risk", 0.8), ("Prediction", 1.0), ("", 0.7)]
+    widths = [w for _, w in cols]
+    for c, (h, _) in zip(st.columns(widths), cols):
         c.markdown(f'<div class="fti-th">{h}</div>', unsafe_allow_html=True)
     st.markdown('<hr class="fti-hr">', unsafe_allow_html=True)
     for r in df.itertuples(index=False):
-        c = st.columns(widths, vertical_alignment="center")
         known = r.predicted_fraud is not None and r.predicted_fraud == r.predicted_fraud  # not NA
         flagged = bool(r.predicted_fraud) if known else False
-        c[0].markdown(f'<div class="fti-td fti-mono">{esc(str(r.txn_id)[:12])}…</div>', unsafe_allow_html=True)
-        c[1].markdown(f'<div class="fti-td">{fmt_dt(r.timestamp)}</div>', unsafe_allow_html=True)
-        c[2].markdown(f'<div class="fti-td">{esc(r.merchant)}</div>', unsafe_allow_html=True)
-        c[3].markdown(f'<div class="fti-td">{esc(r.category)}</div>', unsafe_allow_html=True)
-        c[4].markdown(f'<div class="fti-td fti-mono">{esc(mask_id(r.cardholder_id))}</div>', unsafe_allow_html=True)
-        c[5].markdown(f'<div class="fti-td">{fmt_currency(r.amount)}</div>', unsafe_allow_html=True)
-        c[6].markdown(f'<div class="fti-td">{fmt_prob(r.fraud_probability)}</div>', unsafe_allow_html=True)
-        c[7].markdown(_chip("High", "fraud") if flagged else (_chip("Low", "legit") if known else _chip("n/a", "muted")),
-                      unsafe_allow_html=True)
-        c[8].markdown(_chip("Flagged", "fraud") if flagged else (_chip("Not flagged", "muted") if known else _chip("n/a", "muted")),
-                      unsafe_allow_html=True)
-        if c[9].button("Open", key=f"{key}_open_{r.txn_id}"):
+        cells = [
+            f'<div class="fti-td fti-mono">{esc(str(r.txn_id)[:12])}…</div>',
+            f'<div class="fti-td">{fmt_dt(r.timestamp)}</div>',
+            f'<div class="fti-td">{esc(r.merchant)}</div>',
+            f'<div class="fti-td">{esc(r.category)}</div>',
+        ]
+        if show_card:
+            cells.append(f'<div class="fti-td fti-mono">{esc(mask_id(r.cardholder_id))}</div>')
+        cells += [
+            f'<div class="fti-td">{fmt_currency(r.amount)}</div>',
+            f'<div class="fti-td">{fmt_prob(r.fraud_probability)}</div>',
+            _chip("High", "fraud") if flagged else (_chip("Low", "legit") if known else _chip("n/a", "muted")),
+            _chip("Flagged", "fraud") if flagged else (_chip("Not flagged", "muted") if known else _chip("n/a", "muted")),
+        ]
+        c = st.columns(widths, vertical_alignment="center")
+        for col, html in zip(c, cells):
+            col.markdown(html, unsafe_allow_html=True)
+        if c[-1].button("Open", key=f"{key}_open_{r.txn_id}"):
             on_open(r.txn_id)
 
 
