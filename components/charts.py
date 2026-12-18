@@ -111,3 +111,37 @@ def card_amount_context(prior, row):
                              marker=dict(color=t["fraud"], size=12, symbol="diamond")))
     fig.update_yaxes(tickprefix="$", rangemode="tozero")
     return _layout(fig, height=230)
+
+
+# ---- model analytics charts -------------------------------------------------------------------
+def pr_curve(rc, pr, point, base_rate):
+    t = tokens()
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=rc, y=pr, mode="lines", name="Precision-recall", line=dict(color=t["accent"], width=2)))
+    fig.add_hline(y=base_rate, line_dash="dot", line_color=t["muted"],
+                  annotation_text=f"No-skill baseline ({base_rate:.2%})", annotation_font_color=t["muted"])
+    if point[0] is not None and point[1] is not None:
+        fig.add_trace(go.Scatter(x=[point[0]], y=[point[1]], mode="markers", name="At decision threshold",
+                                 marker=dict(color=t["fraud"], size=11, symbol="diamond")))
+    fig.update_xaxes(title_text="Recall", range=[0, 1.02])
+    fig.update_yaxes(title_text="Precision", range=[0, 1.02])
+    return _layout(fig, height=330)
+
+def confusion_matrix_chart(tp, fp, fn, tn):
+    t = tokens()
+    z = [[tn, fp], [fn, tp]]
+    tot = tp + fp + fn + tn
+    text = [[f"{v:,}<br>{v / tot:.2%}" for v in row] for row in z]
+    fig = go.Figure(go.Heatmap(z=[[0, 1], [1, 0]], x=["Predicted not fraud", "Predicted fraud"],
+                               y=["Actually not fraud", "Actually fraud"], text=text, texttemplate="%{text}",
+                               colorscale=[[0, t["panel"]], [1, t["border"]]], showscale=False,
+                               hoverinfo="skip", textfont=dict(size=14, color=t["text"])))
+    fig.update_yaxes(autorange="reversed")
+    return _layout(fig, height=330)
+
+def importance_chart(s):
+    t = tokens()
+    s = s.head(15).iloc[::-1]
+    fig = go.Figure(go.Bar(x=s.values * 100, y=s.index, orientation="h", marker_color=t["accent"]))
+    fig.update_xaxes(title_text="Share of total gain (%)")
+    return _layout(fig, height=420)
