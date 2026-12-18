@@ -87,3 +87,27 @@ def card_hour_activity(d):
     fig = go.Figure(go.Bar(x=c.index, y=c.values, marker_color=t["review"]))
     fig.update_xaxes(title_text="Hour of day", dtick=3)
     return _layout(fig)
+
+
+# ---- investigation charts ---------------------------------------------------------------------
+def contribution_chart(ex):
+    """ex: DataFrame(feature, value, contribution). Red = pushes toward fraud, green = away."""
+    t = tokens()
+    e = ex.iloc[::-1]
+    labels = [f"{f} = {v:,.2f}" for f, v in zip(e["feature"], e["value"])]
+    colors = [t["fraud"] if c > 0 else t["legit"] for c in e["contribution"]]
+    fig = go.Figure(go.Bar(x=e["contribution"], y=labels, orientation="h", marker_color=colors,
+                           hovertemplate="%{y}<br>contribution %{x:+.3f}<extra></extra>"))
+    fig.update_xaxes(zeroline=True, zerolinecolor=t["muted"], title_text="Contribution to model score (log-odds)")
+    return _layout(fig, height=330)
+
+def card_amount_context(prior, row):
+    t = tokens()
+    p = prior.tail(300)
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=p["timestamp"], y=p["amount"], mode="markers", name="Earlier transactions",
+                             marker=dict(color=t["muted"], size=5, opacity=.6)))
+    fig.add_trace(go.Scatter(x=[row["timestamp"]], y=[row["amount"]], mode="markers", name="This transaction",
+                             marker=dict(color=t["fraud"], size=12, symbol="diamond")))
+    fig.update_yaxes(tickprefix="$", rangemode="tozero")
+    return _layout(fig, height=230)

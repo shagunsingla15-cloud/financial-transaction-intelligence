@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT / "src"))            # joblib needs to import features.py
 RAW = ROOT / "data" / "raw"
 OUT = ROOT / "data" / "processed" / "transactions_scored.parquet"
+EXPL_OUT = ROOT / "data" / "processed" / "explanations.parquet"
 CHUNK = 250_000
 
 
@@ -90,6 +91,27 @@ def main():
         X = pipe.transform(feats.iloc[i:i + CHUNK])[cfg["columns"]]
         probs[i:i + CHUNK] = model.predict_proba(X)[:, 1]
         print(f"  scored {min(i + CHUNK, n):,}/{n:,}")
+
+    # ---- feature contributions (LightGBM's built-in TreeSHAP) for model-flagged rows only ----------
+    thr = cfg.get("threshold")
+    if thr is not None:
+        try:
+            pos = np.flatnonzero(probs >= thr)
+            names = list(cfg["columns"])
+            C, V = [], []
+            for i in range(0, len(pos), CHUNK):
+                X = pipe.transform(feats.iloc[pos[i:i + CHUNK]])[names]
+                C.append(np.asarray(model.predict(X, pred_contrib=True), dtype="float32"))
+                V.append(X.to_numpy(dtype="float32"))
+            C, V = np.vstack(C), np.vstack(V)
+            ex = pd.DataFrame(C[:, :-1], columns=["c__" + n for n in names])
+            ex = pd.concat([ex, pd.DataFrame(V, columns=["v__" + n for n in names])], axis=1)
+            ex.insert(0, "bias", C[:, -1])
+            ex.insert(0, "txn_id", data["trans_num"].astype(str).to_numpy()[pos])
+            ex.to_parquet(EXPL_OUT, index=False)
+            print(f"Saved contributions for {len(ex):,} flagged transactions -> {EXPL_OUT}")
+        except Exception as e:                      # model type without pred_contrib -> page shows 'unavailable'
+            print("Skipping feature contributions:", e)
 
     train_cards = set(data.loc[data["split"] == "train", "cc_num"].unique())
     out = pd.DataFrame({
