@@ -106,3 +106,17 @@ def evaluate_general():
                 m &= ~seen
             out[(s, key)] = _metrics(y[m], p[m], thr)
     return out
+
+
+@st.cache_resource(show_spinner=False)
+def _general_series():
+    if not GENERAL_PRED_PATH.exists():
+        return None
+    return pd.read_parquet(GENERAL_PRED_PATH).set_index("txn_id")["general_probability"]
+
+def general_score(txn_id):
+    """General-model fraud probability for one transaction (validation/test periods only), else None."""
+    s = _general_series()
+    if s is None or txn_id not in s.index:
+        return None
+    return float(s.loc[txn_id])

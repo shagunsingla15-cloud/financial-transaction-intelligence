@@ -82,7 +82,7 @@ def _search_mask(df, q):
             mask |= df["cardholder_id"].isin(hit).to_numpy()
     return mask
 
-def query_positions(df, filters, date_range=None):
+def query_positions(df, filters, date_range=None, outcome_map=None):
     """Row positions (into df) matching the filters, ordered as filters['sort']."""
     mask = np.ones(len(df), dtype=bool)
     if date_range:
@@ -112,6 +112,16 @@ def query_positions(df, filters, date_range=None):
         mask &= flagged
     if filters.get("prediction") == "Not flagged" or filters.get("risk") == "Low":
         mask &= known & ~flagged
+
+    oc = filters.get("outcome", "All")
+    if oc != "All":                                  # reviewer outcome: txn_id -> 'Confirmed fraud' / 'Not fraud'
+        m = outcome_map or {}
+        if oc == "Not recorded":
+            if m:
+                mask &= ~df["txn_id"].isin(list(m)).to_numpy()
+        else:
+            ids = [t for t, o in m.items() if o == oc]
+            mask &= df["txn_id"].isin(ids).to_numpy() if ids else np.zeros(len(df), dtype=bool)
 
     idx = np.flatnonzero(mask)                      # ascending time (data is time-sorted)
     sort = filters.get("sort", "Newest first")

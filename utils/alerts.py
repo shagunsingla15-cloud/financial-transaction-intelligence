@@ -28,7 +28,13 @@ def _conn():
     con = sqlite3.connect(DB_PATH, timeout=10)
     con.execute("CREATE TABLE IF NOT EXISTS alert_status ("
                 "alert_id TEXT PRIMARY KEY, txn_id TEXT NOT NULL, "
-                "status TEXT NOT NULL, updated_at TEXT NOT NULL)")
+                "status TEXT NOT NULL, updated_at TEXT NOT NULL, outcome TEXT)")
+    con.execute("CREATE TABLE IF NOT EXISTS txn_review ("
+                "txn_id TEXT PRIMARY KEY, outcome TEXT NOT NULL, updated_at TEXT NOT NULL)")
+    cols = [r[1] for r in con.execute("PRAGMA table_info(alert_status)")]
+    if "outcome" not in cols:                              # upgrade a database created before outcomes existed
+        con.execute("ALTER TABLE alert_status ADD COLUMN outcome TEXT")
+        con.commit()
     return con
 
 def load_statuses() -> dict:
@@ -38,19 +44,50 @@ def load_statuses() -> dict:
     st.session_state.alert_status_by_id = d
     return d
 
-def set_status(pairs, status: str):
-    """pairs: iterable of (alert_id, txn_id). Saves to SQLite, then refreshes shared state."""
+OUTCOMES = ["Confirmed fraud", "Not fraud"]          # recorded by a reviewer when an alert is Resolved
+
+def load_outcomes() -> dict:
+    with closing(_conn()) as con:
+        return {a: o for a, o in con.execute("SELECT alert_id, outcome FROM alert_status") if o}
+
+def set_review(txn_id, outcome):
+    """Record (or clear, with outcome=None) a reviewer's outcome for a transaction that has NO alert,
+    e.g. one the model did not flag. Use outcome='Confirmed fraud' for fraud the model missed."""
+    if outcome is not None and outcome not in OUTCOMES:
+        raise ValueError(outcome)
+    with closing(_conn()) as con, con:
+        if outcome is None:
+            con.execute("DELETE FROM txn_review WHERE txn_id = ?", (txn_id,))
+        else:
+            con.execute("INSERT INTO txn_review (txn_id, outcome, updated_at) VALUES (?,?,?) "
+                        "ON CONFLICT(txn_id) DO UPDATE SET outcome=excluded.outcome, updated_at=excluded.updated_at",
+                        (txn_id, outcome, datetime.now().isoformat(timespec="seconds")))
+
+def all_outcomes() -> dict:
+    """txn_id -> reviewer outcome, for every reviewed transaction (flagged or not). Single source of truth."""
+    with closing(_conn()) as con:
+        d = {t: o for t, o in con.execute("SELECT txn_id, outcome FROM alert_status WHERE outcome IS NOT NULL AND outcome != ''")}
+        d.update({t: o for t, o in con.execute("SELECT txn_id, outcome FROM txn_review")})
+    return d
+
+def set_status(pairs, status: str, outcome: str = None):
+    """pairs: iterable of (alert_id, txn_id). Saves to SQLite, then refreshes shared state.
+    outcome ('Confirmed fraud' / 'Not fraud') is kept only when status is 'Resolved'."""
     if status not in STATUSES:
         raise ValueError(status)
+    if outcome is not None and outcome not in OUTCOMES:
+        raise ValueError(outcome)
+    outcome = outcome if status == "Resolved" else None
     now = datetime.now().isoformat(timespec="seconds")
     with closing(_conn()) as con, con:                     # `with con` commits the transaction
         for alert_id, txn_id in pairs:
             if status == "New":
                 con.execute("DELETE FROM alert_status WHERE alert_id = ?", (alert_id,))
             else:
-                con.execute("INSERT INTO alert_status (alert_id, txn_id, status, updated_at) VALUES (?,?,?,?) "
-                            "ON CONFLICT(alert_id) DO UPDATE SET status=excluded.status, updated_at=excluded.updated_at",
-                            (alert_id, txn_id, status, now))
+                con.execute("INSERT INTO alert_status (alert_id, txn_id, status, updated_at, outcome) VALUES (?,?,?,?,?) "
+                            "ON CONFLICT(alert_id) DO UPDATE SET status=excluded.status, "
+                            "updated_at=excluded.updated_at, outcome=excluded.outcome",
+                            (alert_id, txn_id, status, now, outcome))
     load_statuses()
 
 
@@ -83,12 +120,14 @@ def severity_defined() -> bool:
 def in_window(alerts, date_range):
     """Alerts inside the date range, with their current saved status attached."""
     statuses = load_statuses()
+    outcomes = load_outcomes()
     a = alerts
     if date_range:
         s = pd.Timestamp(date_range[0])
         e = pd.Timestamp(date_range[1]) + pd.Timedelta(days=1)
         a = a[(a["timestamp"] >= s) & (a["timestamp"] < e)]
-    return a.assign(status=a["alert_id"].map(statuses).fillna("New"))
+    return a.assign(status=a["alert_id"].map(statuses).fillna("New"),
+                    outcome=a["alert_id"].map(outcomes).fillna(""))
 
 def counts(w) -> dict:
     return dict(
@@ -96,6 +135,8 @@ def counts(w) -> dict:
         new=int((w["status"] == "New").sum()),
         review=int((w["status"] == "Under Review").sum()),
         resolved=int((w["status"] == "Resolved").sum()),
+        confirmed=int((w["outcome"] == "Confirmed fraud").sum()),
+        not_fraud=int((w["outcome"] == "Not fraud").sum()),
         high=int((w["severity"] == "High").sum()) if severity_defined() else None,
     )
 
@@ -109,4 +150,5 @@ def alert_for_transaction(txn_id):
         return None
     r = hit.iloc[0]
     return dict(alert_id=r["alert_id"], severity=r["severity"],
-                status=load_statuses().get(r["alert_id"], "New"))
+                status=load_statuses().get(r["alert_id"], "New"),
+                outcome=load_outcomes().get(r["alert_id"], ""))

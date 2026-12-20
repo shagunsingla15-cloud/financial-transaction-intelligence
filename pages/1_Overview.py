@@ -51,7 +51,9 @@ _alerts = al.get_alerts()
 if _alerts is not None:
     ac = al.counts(al.in_window(_alerts, picked))
     chips += (f' <span class="fti-chip review">Alerts: {ac["new"]:,} new · {ac["review"]:,} under review · '
-              f'{ac["resolved"]:,} resolved</span>')
+              f'{ac["resolved"]:,} resolved'
+              + (f' · {ac["confirmed"]:,} confirmed fraud · {ac["not_fraud"]:,} not fraud'
+                 if ac["confirmed"] or ac["not_fraud"] else '') + '</span>')
 st.markdown(chips, unsafe_allow_html=True)
 if s["train_share"] > 0:
     st.caption(f"{s['train_share'] * 100:.0f}% of this window falls in the model's training period, "

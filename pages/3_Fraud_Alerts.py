@@ -24,13 +24,14 @@ lo, hi = repo.date_bounds(df)
 sev_on = al.severity_defined()
 f = {**DEFAULT_ALERT_FILTERS, **st.session_state.alert_filters}
 st.session_state.alert_filters = f
-WIDGET_KEYS = ["al_status", "al_severity", "al_date", "al_sort", "al_pagesize"]
+WIDGET_KEYS = ["al_status", "al_outcome", "al_severity", "al_date", "al_sort", "al_pagesize"]
 
 
 # ---- callbacks ---------------------------------------------------------------------------
 def _sync():
     ss, f = st.session_state, st.session_state.alert_filters
     f["status"] = ss.get("al_status", f["status"])
+    f["outcome"] = ss.get("al_outcome", f["outcome"])
     f["severity"] = ss.get("al_severity", f["severity"])
     f["sort"] = ss.get("al_sort", f["sort"])
     f["page_size"] = ss.get("al_pagesize", f["page_size"])
@@ -67,7 +68,7 @@ metric_cards([
     dict(label="Under review", value=fmt_int(cnt["review"]),
          sub=f"{fmt_pct(cnt['review'] / cnt['total'], 1) if cnt['total'] else '—'} of alerts"),
     dict(label="Resolved", value=fmt_int(cnt["resolved"]),
-         sub="Reviewed · not necessarily confirmed fraud"),
+         sub=f"{fmt_int(cnt['confirmed'])} confirmed fraud · {fmt_int(cnt['not_fraud'])} not fraud"),
 ])
 st.write("")
 
@@ -76,9 +77,13 @@ status_opts = ["All"] + al.STATUSES
 sev_opts = ["All", "High", "Medium"] if sev_on else ["All"]
 sort_opts = ["Newest first", "Oldest first", "Highest fraud probability"]
 with st.container(key="panel_al_filters"):
-    c1, c2, c3, c4, c5 = st.columns([1.6, 1.6, 2.4, 2.0, 1.2], vertical_alignment="bottom")
+    c1, c1b, c2, c3, c4, c5 = st.columns([1.5, 1.6, 1.4, 2.2, 1.8, 1.1], vertical_alignment="bottom")
     c1.selectbox("Review status", status_opts, index=status_opts.index(f["status"]),
                  key="al_status", on_change=_sync)
+    out_opts = ["All", "Not recorded", "Confirmed fraud", "Not fraud"]
+    c1b.selectbox("Review outcome", out_opts, index=out_opts.index(f["outcome"]) if f["outcome"] in out_opts else 0,
+                  key="al_outcome", on_change=_sync,
+                  help="Choose Not fraud to see model-flagged transactions you reviewed and cleared.")
     c2.selectbox("Severity", sev_opts, index=sev_opts.index(f["severity"]) if f["severity"] in sev_opts else 0,
                  key="al_severity", on_change=_sync, disabled=not sev_on,
                  help=None if sev_on else "Severity bands are not defined. See HIGH_RISK_MIN_PROBABILITY in utils/prediction.py")
@@ -90,6 +95,10 @@ with st.container(key="panel_al_filters"):
 view = win
 if f["status"] != "All":
     view = view[view["status"] == f["status"]]
+if f["outcome"] == "Not recorded":
+    view = view[view["outcome"] == ""]
+elif f["outcome"] != "All":
+    view = view[view["outcome"] == f["outcome"]]
 if sev_on and f["severity"] != "All":
     view = view[view["severity"] == f["severity"]]
 if f["sort"] == "Newest first":

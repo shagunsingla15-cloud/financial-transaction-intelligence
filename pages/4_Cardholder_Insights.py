@@ -154,6 +154,7 @@ with st.container(key="panel_ci_recent"):
                 'Prediction = model output, not confirmed fraud</div>', unsafe_allow_html=True)
     go_tx = h2.button("All transactions for this card →", width="stretch")
     transactions_table(d.sort_values("timestamp", ascending=False).head(10),
-                       on_open=open_transaction, key="ci", show_card=False)
+                       on_open=open_transaction, key="ci", show_card=False,
+                       outcomes=al.all_outcomes())
     if go_tx:
         open_transactions(cardholder_id=int(cid))

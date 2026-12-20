@@ -6,6 +6,7 @@ from components.page_header import page_header
 from components.tables import transactions_table
 from utils import alerts as al
 from utils import data_repository as repo
+from utils import evaluation as ev
 from utils import explanations as ex
 from utils.cardholders import card_rows, fmt_duration
 from utils.helpers import esc, fmt_currency, fmt_dt, fmt_int, fmt_pct, fmt_prob, mask_id, page_exists
@@ -62,9 +63,13 @@ def _rerun_select(txn_id):
     _select(txn_id)
     st.rerun()
 
-def _set_status(alert_id, txn_id, status):
-    al.set_status([(alert_id, txn_id)], status)
-    st.toast(f"{alert_id} → {status}")
+def _set_review(txn_id, outcome):
+    al.set_review(txn_id, outcome)
+    st.toast(f"Recorded: {outcome}" if outcome else "Review cleared")
+
+def _set_status(alert_id, txn_id, status, outcome=None):
+    al.set_status([(alert_id, txn_id)], status, outcome)
+    st.toast(f"{alert_id} → {status}" + (f" ({outcome})" if outcome else ""))
 
 
 alerts = al.get_alerts()
@@ -101,6 +106,7 @@ known = pd.notna(row["predicted_fraud"])
 flagged = bool(row["predicted_fraud"]) if known else False
 prob = row["fraud_probability"]
 alert = al.alert_for_transaction(sel) if alerts is not None else None
+outcome = al.all_outcomes().get(sel, "")                       # reviewer outcome for ANY transaction
 st.write("")
 
 # ---- row 1: details + prediction ----------------------------------------------------------
@@ -138,7 +144,9 @@ with b.container(key="panel_inv_prediction"):
         lab = int(row["actual_fraud"])
         _kv(b, [
             ("Dataset label (historical)", _chip("Labelled fraud", "review") if lab else _chip("Labelled not fraud", "muted")),
-            ("Confirmed review outcome", _chip("Not recorded", "muted")),
+            ("Confirmed review outcome",
+             {"Confirmed fraud": _chip("Confirmed fraud", "fraud"),
+              "Not fraud": _chip("Reviewed: not fraud", "legit")}.get(outcome, _chip("Not recorded", "muted"))),
         ])
         notes = ["The dataset label is the original data's label, not the result of a review in this dashboard."]
         if row["split"] == "train":
@@ -146,18 +154,53 @@ with b.container(key="panel_inv_prediction"):
         st.caption(" ".join(notes))
         if alert:
             st.markdown('<hr class="fti-hr">', unsafe_allow_html=True)
-            s1, s2 = st.columns([2, 3], vertical_alignment="center")
-            s1.markdown(f'<div class="fti-td"><span class="fti-mono">{esc(alert["alert_id"])}</span> '
+            st.markdown(f'<div class="fti-td"><span class="fti-mono">{esc(alert["alert_id"])}</span> '
                         + _chip(alert["status"], {"New": "fraud", "Under Review": "review", "Resolved": "legit"}[alert["status"]])
                         + "</div>", unsafe_allow_html=True)
-            targets = [("Review", "Under Review"), ("Resolve", "Resolved"), ("Mark new", "New")]
-            btns = s2.columns(3)
-            for col, (label, tgt) in zip(btns, targets):
-                if tgt != alert["status"]:
-                    col.button(label, key=f"inv_{tgt}", on_click=_set_status,
-                               args=(alert["alert_id"], sel, tgt), width="stretch")
+            st.markdown('<div class="fti-panel-sub">Record your review decision (saved and shared with the alerts pages)</div>',
+                        unsafe_allow_html=True)
+            actions = [("Under review", "Under Review", None), ("Confirmed fraud", "Resolved", "Confirmed fraud"),
+                       ("Not fraud", "Resolved", "Not fraud"), ("Reopen", "New", None)]
+            for col, (label, tgt, out) in zip(st.columns(4), actions):
+                current = alert["status"] == tgt and alert["outcome"] == (out or "")
+                col.button(label, key=f"inv_{label}", on_click=_set_status,
+                           args=(alert["alert_id"], sel, tgt, out), disabled=current, width="stretch")
         else:
-            st.caption("The model did not flag this transaction, so there is no alert for it.")
+            st.markdown('<hr class="fti-hr">', unsafe_allow_html=True)
+            st.markdown('<div class="fti-panel-sub">The model did not flag this transaction, so it has no alert. '
+                        'You can still record your own review: use Confirmed fraud for fraud the model missed.</div>',
+                        unsafe_allow_html=True)
+            for col, (label, out) in zip(st.columns(3), [("Confirmed fraud", "Confirmed fraud"),
+                                                         ("Not fraud", "Not fraud"), ("Clear", "")]):
+                col.button(label, key=f"rev_{label}", on_click=_set_review, args=(sel, out or None),
+                           disabled=(outcome == out), width="stretch")
+
+st.write("")
+
+# ---- personalised vs general model (any transaction) ---------------------------------------
+with st.container(key="panel_inv_compare"):
+    st.markdown('<div class="fti-panel-title">Personalised vs general model</div>'
+                '<div class="fti-panel-sub">The same transaction scored by both models. General = same settings, '
+                'trained without the five per-card history features.</div>', unsafe_allow_html=True)
+    gscore = ev.general_score(sel)
+    if not has_pred or not known:
+        st.info("Unavailable: no personalised prediction for this transaction.")
+    elif gscore is None:
+        st.info("Unavailable: run  python scripts/train_general_baseline.py  to save general-model scores."
+                if not ev.general_available() else
+                "Unavailable: general-model scores are saved for the validation and test periods only, and this "
+                "transaction is in the training period.")
+    else:
+        thr = stat["threshold"]
+        def _dec(p):
+            return _chip("Would flag", "fraud") if p >= thr else _chip("Would not flag", "muted")
+        g1, g2, g3 = st.columns(3)
+        _kv(g1, [("Personalised model", f"<b>{fmt_prob(prob)}</b>"), ("Decision", _dec(prob))])
+        _kv(g2, [("General model", f"<b>{fmt_prob(gscore)}</b>"), ("Decision", _dec(gscore))])
+        _kv(g3, [("Difference (personalised − general)", f"{(prob - gscore) * 100:+.1f} pts"),
+                 ("Models agree on the decision", "Yes" if (prob >= thr) == (gscore >= thr) else "No")])
+        st.caption(f"Decisions use the same saved threshold ({thr}) for both models; it was set for the "
+                   "personalised model, so it is not tuned for the general one.")
 
 st.write("")
 
@@ -225,4 +268,5 @@ with st.container(key="panel_inv_history"):
     if h3.button("All transactions for this card →", width="stretch"):
         open_transactions(cardholder_id=int(row["cardholder_id"]))
     upto = all_rows[all_rows.index <= df.index[pos]].sort_values("timestamp", ascending=False).head(10)
-    transactions_table(upto, on_open=_rerun_select, key="inv", show_card=False)
+    transactions_table(upto, on_open=_rerun_select, key="inv", show_card=False,
+                       outcomes=al.all_outcomes())
