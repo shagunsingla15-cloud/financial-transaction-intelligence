@@ -94,9 +94,40 @@ with x.container(key="panel_ma_imp"):
             for p in shap_imgs:
                 st.image(str(p), caption=f"{p.name} (generated in the explainability notebook)")
 with y.container(key="panel_ma_general"):
-    st.markdown('<div class="fti-panel-title">General vs personalised model</div>', unsafe_allow_html=True)
-    st.info("Unavailable: only the personalised model (with per-card history features) is saved. A comparison "
-            "needs a separately trained general model with saved predictions, and none exists in this project.")
+    st.markdown('<div class="fti-panel-title">General vs personalised model</div>'
+                '<div class="fti-panel-sub">Personalised = the saved model. General = same settings and training rows, '
+                'trained without the five per-card history features.</div>', unsafe_allow_html=True)
+    gen = ev.evaluate_general() if ev.general_available() else None
+    if gen is None:
+        st.info("Unavailable: no general-model predictions are saved yet. Run once:  "
+                "python scripts/train_general_baseline.py")
+    elif split == "train":
+        st.info("The comparison covers the Validation and Test splits only. Select one of them above.")
+    else:
+        g = gen[(split, subset)]
+        if not (m["ok"] and g["ok"]):
+            st.info(f"Unavailable for {label}: not enough fraud cases to compare.")
+        else:
+            def _v(x, kind):
+                if x is None:
+                    return "n/a"
+                return f"{x:.3f}" if kind == "n" else f"{x * 100:.1f}%"
+            def _d(a, b, kind):
+                if a is None or b is None:
+                    return "—"
+                dv = a - b
+                return f"{dv:+.3f}" if kind == "n" else f"{dv * 100:+.1f} pts"
+            rows_ = [("PR-AUC", "pr_auc", "n"), ("Precision", "precision", "p"),
+                     ("Recall", "recall", "p"), ("F1 score", "f1", "n")]
+            html = ('<div style="display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr;gap:.3rem .6rem">'
+                    + "".join(f'<div class="fti-th">{h}</div>' for h in ["Metric", "Personalised", "General", "Difference"]))
+            for name, k, kind in rows_:
+                html += "".join(f'<div class="fti-td">{esc(v)}</div>' for v in
+                                [name, _v(m[k], kind), _v(g[k], kind), _d(m[k], g[k], kind)])
+            st.markdown(html + "</div>", unsafe_allow_html=True)
+            st.caption(f"{label}. PR-AUC does not depend on a threshold. Precision, recall and F1 use the same "
+                       f"saved threshold ({thr}) for both models; it was set for the personalised model, "
+                       "so it is not tuned for the general one. Difference = personalised minus general.")
 
 st.write("")
 

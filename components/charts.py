@@ -11,8 +11,8 @@ def _layout(fig, height=300):
         font=dict(color=t["text"], size=12),
         legend=dict(orientation="h", y=1.12, x=0, font=dict(color=t["muted"])),
     )
-    fig.update_xaxes(gridcolor=t["grid"], zeroline=False, linecolor=t["border"])
-    fig.update_yaxes(gridcolor=t["grid"], zeroline=False, linecolor=t["border"])
+    fig.update_xaxes(gridcolor=t["grid"], zeroline=False, linecolor=t["border"], automargin=True)
+    fig.update_yaxes(gridcolor=t["grid"], zeroline=False, linecolor=t["border"], automargin=True)
     return fig
 
 def _count_by_period(ts: pd.Series, freq: str) -> pd.Series:

@@ -73,3 +73,36 @@ def feature_importance():
         return (s / s.sum()).sort_values(ascending=False)
     except Exception:
         return None
+
+
+# ---- general (non-personalised) comparison ------------------------------------------------------
+GENERAL_PRED_PATH = ROOT / "data" / "processed" / "general_predictions.parquet"
+
+def general_available() -> bool:
+    return GENERAL_PRED_PATH.exists()
+
+@st.cache_resource(show_spinner="Evaluating general model…")
+def evaluate_general():
+    """Same metrics as evaluate(), for the general model, on validation/test only, at the SAME saved threshold."""
+    df = repo.get_dataset()
+    thr = get_threshold_info().get("threshold")
+    if df is None or thr is None or not GENERAL_PRED_PATH.exists():
+        return None
+    gp = pd.read_parquet(GENERAL_PRED_PATH).set_index("txn_id")["general_probability"]
+    sub = df[df["split"].astype(str).isin(["validation", "test"])]
+    p = gp.reindex(sub["txn_id"]).to_numpy(dtype="float64")
+    ok = ~np.isnan(p)
+    sub, p = sub[ok], p[ok]
+    split = sub["split"].astype(str).to_numpy()
+    seen = sub["seen_card"].to_numpy(dtype=bool)
+    y = sub["actual_fraud"].to_numpy()
+    out = {}
+    for s in ("validation", "test"):
+        for key in ("all", "seen", "unseen"):
+            m = split == s
+            if key == "seen":
+                m &= seen
+            elif key == "unseen":
+                m &= ~seen
+            out[(s, key)] = _metrics(y[m], p[m], thr)
+    return out

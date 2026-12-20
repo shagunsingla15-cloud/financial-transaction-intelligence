@@ -75,6 +75,7 @@ div[class*="st-key-panel_"] { background: __panel__; border: 1px solid __border_
 [data-testid="stMain"] .stButton > button:hover { border-color: __accent__; color: __accent__; }
 [data-testid="stMain"] .stButton > button[kind="primary"] { background: __accent__; color:#fff; border-color:__accent__; }
 hr { border-color: __border__; }
+.js-plotly-plot .modebar { display: none !important; }
 </style>
 """
 
